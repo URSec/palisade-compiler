@@ -8469,6 +8469,17 @@ static QualType checkConditionalPointerCompatibility(Sema &S, ExprResult &LHS,
     rhptee = RHSTy->castAs<PointerType>()->getPointeeType();
   }
 
+  // Palisade: a function pointer and an object pointer is not compatible.
+  if (S.getLangOpts().PalisadePAC && !S.getLangOpts().CPlusPlus &&
+      lhptee->isFunctionType() != rhptee->isFunctionType()) {
+    S.diagnosePalisadeConversion(
+        Loc, Sema::PalisadeConversion::ChangesFunctionPointer,
+        lhptee->isFunctionType() ? LHSTy : RHSTy,
+        lhptee->isFunctionType() ? RHSTy : LHSTy,
+        LHS.get()->getSourceRange());
+    return QualType();
+  }
+
   // C99 6.5.15p6: If both operands are pointers to compatible types or to
   // differently qualified versions of compatible types, the result type is
   // a pointer to an appropriately qualified version of the composite
@@ -8657,6 +8668,17 @@ static bool checkPointerIntegerMismatch(Sema &S, ExprResult &Int,
 
   Expr *Expr1 = IsIntFirstExpr ? Int.get() : PointerExpr;
   Expr *Expr2 = IsIntFirstExpr ? PointerExpr : Int.get();
+
+  // Palisade: an integer can't pair with a PAC pointer.
+  Sema::PalisadeConversion Result = S.checkPalisadeConversion(
+      Int.get()->getType(), PointerExpr->getType());
+  if (Result == Sema::PalisadeConversion::IntegerToProtectedPointer) {
+    S.diagnosePalisadeConversion(Loc, Result, Int.get()->getType(),
+                                 PointerExpr->getType(),
+                                 Int.get()->getSourceRange());
+    Int = ExprError();
+    return true;
+  }
 
   S.Diag(Loc, diag::ext_typecheck_cond_pointer_integer_mismatch)
     << Expr1->getType() << Expr2->getType()
@@ -11420,11 +11442,16 @@ static void diagnoseSubtractionOnNullPointer(Sema &S, SourceLocation Loc,
 }
 
 /// Diagnose invalid arithmetic on two function pointers.
+/// Whether arithmetic on a function pointer is an error.
+static bool rejectsFunctionPointerArithmetic(Sema &S) {
+  return S.getLangOpts().CPlusPlus || S.getLangOpts().PalisadePAC;
+}
+
 static void diagnoseArithmeticOnTwoFunctionPointers(Sema &S, SourceLocation Loc,
                                                     Expr *LHS, Expr *RHS) {
   assert(LHS->getType()->isAnyPointerType());
   assert(RHS->getType()->isAnyPointerType());
-  S.Diag(Loc, S.getLangOpts().CPlusPlus
+  S.Diag(Loc, rejectsFunctionPointerArithmetic(S)
                 ? diag::err_typecheck_pointer_arith_function_type
                 : diag::ext_gnu_ptr_func_arith)
     << 1 /* two pointers */ << LHS->getType()->getPointeeType()
@@ -11439,7 +11466,7 @@ static void diagnoseArithmeticOnTwoFunctionPointers(Sema &S, SourceLocation Loc,
 static void diagnoseArithmeticOnFunctionPointer(Sema &S, SourceLocation Loc,
                                                 Expr *Pointer) {
   assert(Pointer->getType()->isAnyPointerType());
-  S.Diag(Loc, S.getLangOpts().CPlusPlus
+  S.Diag(Loc, rejectsFunctionPointerArithmetic(S)
                 ? diag::err_typecheck_pointer_arith_function_type
                 : diag::ext_gnu_ptr_func_arith)
     << 0 /* one pointer */ << Pointer->getType()->getPointeeType()
@@ -11487,7 +11514,7 @@ static bool checkArithmeticOpPointerOperand(Sema &S, SourceLocation Loc,
   }
   if (PointeeTy->isFunctionType()) {
     diagnoseArithmeticOnFunctionPointer(S, Loc, Operand);
-    return !S.getLangOpts().CPlusPlus;
+    return !rejectsFunctionPointerArithmetic(S);
   }
 
   if (checkArithmeticIncompletePointerType(S, Loc, Operand)) return false;
@@ -11545,7 +11572,7 @@ static bool checkArithmeticBinOpPointerOperands(Sema &S, SourceLocation Loc,
                                                                 RHSExpr);
     else diagnoseArithmeticOnTwoFunctionPointers(S, Loc, LHSExpr, RHSExpr);
 
-    return !S.getLangOpts().CPlusPlus;
+    return !rejectsFunctionPointerArithmetic(S);
   }
 
   if (isLHSPointer && checkArithmeticIncompletePointerType(S, Loc, LHSExpr))
@@ -17591,25 +17618,53 @@ static bool maybeDiagnoseAssignmentToFunction(Sema &S, QualType DstType,
                                               SrcExpr->getBeginLoc());
 }
 
-/// Whether T is a pointer to protected storage, or reaches one through
-/// pointers and function signatures.
-static bool hasProtectedPointer(QualType T) {
+namespace {
+/// Under -fpalisade-pac, functions are a domain of their own.
+enum class PalisadeDomain { Ordinary, Protected, Function };
+} // namespace
+
+static PalisadeDomain getPalisadeDomain(const LangOptions &LangOpts,
+                                        QualType Pointee) {
+  if (Pointee.getAddressSpace() == LangAS::palisade_protected)
+    return PalisadeDomain::Protected;
+  if (LangOpts.PalisadePAC && Pointee->isFunctionType())
+    return PalisadeDomain::Function;
+  return PalisadeDomain::Ordinary;
+}
+
+/// Whether T is a PAC pointer, or reaches one through pointers, arrays, records
+/// and function signatures.
+static bool hasProtectedPointer(const LangOptions &LangOpts, QualType T,
+                                llvm::SmallPtrSetImpl<const RecordDecl *> &Seen) {
+  auto Reaches = [&](QualType Inner) {
+    return hasProtectedPointer(LangOpts, Inner, Seen);
+  };
   if (const auto *PT = T->getAs<PointerType>()) {
     QualType Pointee = PT->getPointeeType();
-    return Pointee.getAddressSpace() == LangAS::palisade_protected ||
-           hasProtectedPointer(Pointee);
+    return getPalisadeDomain(LangOpts, Pointee) != PalisadeDomain::Ordinary ||
+           Reaches(Pointee);
+  }
+  if (const ArrayType *AT = T->getAsArrayTypeUnsafe())
+    return Reaches(AT->getElementType());
+  if (const RecordDecl *RD = T->getAsRecordDecl()) {
+    RD = RD->getDefinition();
+    if (!RD || !Seen.insert(RD).second)
+      return false;
+    return llvm::any_of(RD->fields(), [&](const FieldDecl *FD) {
+      return Reaches(FD->getType());
+    });
   }
   if (const auto *FT = T->getAs<FunctionType>()) {
-    if (hasProtectedPointer(FT->getReturnType()))
+    if (Reaches(FT->getReturnType()))
       return true;
     if (const auto *FPT = dyn_cast<FunctionProtoType>(FT))
-      return llvm::any_of(FPT->param_types(), hasProtectedPointer);
+      return llvm::any_of(FPT->param_types(), Reaches);
   }
   return false;
 }
 
 bool Sema::changesProtectedFunctionSignature(QualType From, QualType To) {
-  if (!getLangOpts().Palisade)
+  if (!getLangOpts().Palisade || getLangOpts().CPlusPlus)
     return false;
   // From may also be a function that hasn't decayed to a pointer yet.
   auto PointeeFunction = [](QualType T) -> const FunctionType * {
@@ -17617,14 +17672,92 @@ bool Sema::changesProtectedFunctionSignature(QualType From, QualType To) {
       T = PT->getPointeeType();
     return T->getAs<FunctionType>();
   };
+  auto IsProtected = [&](const FunctionType *Fn) {
+    llvm::SmallPtrSet<const RecordDecl *, 8> Seen;
+    return Fn && hasProtectedPointer(getLangOpts(), QualType(Fn, 0), Seen);
+  };
   const FunctionType *FromFn = PointeeFunction(From);
   const FunctionType *ToFn = PointeeFunction(To);
-  bool FromProtected = FromFn && hasProtectedPointer(QualType(FromFn, 0));
-  bool ToProtected = ToFn && hasProtectedPointer(QualType(ToFn, 0));
-  if (!FromProtected && !ToProtected)
+  if (!IsProtected(FromFn) && !IsProtected(ToFn))
     return false;
   return !FromFn || !ToFn ||
          !Context.hasSameType(QualType(FromFn, 0), QualType(ToFn, 0));
+}
+
+Sema::PalisadeConversion Sema::checkPalisadeConversion(QualType From,
+                                                       QualType To) {
+  if (!getLangOpts().Palisade || getLangOpts().CPlusPlus)
+    return PalisadeConversion::Allowed;
+  if (changesProtectedFunctionSignature(From, To))
+    return PalisadeConversion::ChangesProtectedSignature;
+  if (From->isFunctionType() || From->isArrayType())
+    From = Context.getDecayedType(From);
+
+  auto IsProtectedPointer = [&](QualType T) {
+    const auto *PT = T->getAs<PointerType>();
+    return PT && getPalisadeDomain(getLangOpts(), PT->getPointeeType()) !=
+                     PalisadeDomain::Ordinary;
+  };
+  if (From->isIntegralType(Context) && IsProtectedPointer(To))
+    return PalisadeConversion::IntegerToProtectedPointer;
+  if (IsProtectedPointer(From) && To->isIntegralType(Context) &&
+      !To->isBooleanType())
+    return PalisadeConversion::ProtectedPointerToInteger;
+
+  // Check every level of indirection.
+  const Type *FromPtr = Context.getCanonicalType(From).getTypePtr();
+  const Type *ToPtr = Context.getCanonicalType(To).getTypePtr();
+  bool Nested = false;
+  while (isa<PointerType>(FromPtr) && isa<PointerType>(ToPtr)) {
+    QualType FromPointee = cast<PointerType>(FromPtr)->getPointeeType();
+    QualType ToPointee = cast<PointerType>(ToPtr)->getPointeeType();
+    PalisadeDomain FromDomain = getPalisadeDomain(getLangOpts(), FromPointee);
+    PalisadeDomain ToDomain = getPalisadeDomain(getLangOpts(), ToPointee);
+    if (FromDomain != ToDomain) {
+      if (FromDomain == PalisadeDomain::Function ||
+          ToDomain == PalisadeDomain::Function)
+        return Nested ? PalisadeConversion::ChangesNestedFunctionPointer
+                      : PalisadeConversion::ChangesFunctionPointer;
+      return Nested ? PalisadeConversion::ChangesNestedDomain
+                    : PalisadeConversion::ChangesDomain;
+    }
+    FromPtr = FromPointee.getTypePtr();
+    ToPtr = ToPointee.getTypePtr();
+    Nested = true;
+  }
+  return PalisadeConversion::Allowed;
+}
+
+void Sema::diagnosePalisadeConversion(SourceLocation Loc,
+                                      PalisadeConversion Result,
+                                      QualType From, QualType To,
+                                      SourceRange Range) {
+  switch (Result) {
+  case PalisadeConversion::ChangesProtectedSignature:
+    Diag(Loc, diag::err_palisade_protected_function_signature)
+        << From << To << Range;
+    return;
+  case PalisadeConversion::IntegerToProtectedPointer:
+    Diag(Loc, diag::err_palisade_int_to_protected_pointer)
+        << From << To << To->isFunctionPointerType() << Range;
+    return;
+  case PalisadeConversion::ProtectedPointerToInteger:
+    Diag(Loc, diag::err_palisade_protected_pointer_to_int)
+        << From << To << From->isFunctionPointerType() << Range;
+    return;
+  case PalisadeConversion::ChangesFunctionPointer:
+  case PalisadeConversion::ChangesNestedFunctionPointer:
+    Diag(Loc, diag::err_palisade_function_object_pointer)
+        << From << To
+        << (Result == PalisadeConversion::ChangesNestedFunctionPointer)
+        << Range;
+    return;
+  case PalisadeConversion::Allowed:
+  case PalisadeConversion::ChangesDomain:
+  case PalisadeConversion::ChangesNestedDomain:
+    break;
+  }
+  llvm_unreachable("address space diagnostics report this conversion");
 }
 
 bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
@@ -17635,16 +17768,20 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
   if (Complained)
     *Complained = false;
 
-  // Palisade: reject the function pointer conversions changes storage domain
-  // that checkPointerTypesForAssignment marked.
-  if ((ConvTy == AssignConvertType::IncompatibleFunctionPointer ||
-       ConvTy == AssignConvertType::FunctionVoidPointer) &&
-      changesProtectedFunctionSignature(SrcType, DstType)) {
-    Diag(Loc, diag::err_palisade_protected_function_signature)
-        << SrcType << DstType << SrcExpr->getSourceRange();
-    if (Complained)
-      *Complained = true;
-    return true;
+  // Palisade: upstream already rejects ChangesDomain below.
+  if (getLangOpts().Palisade &&
+      !SrcExpr->isNullPointerConstant(Context,
+                                      Expr::NPC_ValueDependentIsNotNull)) {
+    PalisadeConversion Result = checkPalisadeConversion(SrcType, DstType);
+    if (Result != PalisadeConversion::Allowed &&
+        Result != PalisadeConversion::ChangesDomain &&
+        Result != PalisadeConversion::ChangesNestedDomain) {
+      diagnosePalisadeConversion(Loc, Result, SrcType, DstType,
+                                 SrcExpr->getSourceRange());
+      if (Complained)
+        *Complained = true;
+      return true;
+    }
   }
 
   // Decode the result (notice that AST's are still created for extensions).

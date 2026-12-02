@@ -35,10 +35,6 @@ _Static_assert(sizeof(t) == sizeof(q), "protected slot size");
 _Static_assert(sizeof(r) == sizeof(p), "ordinary pointer size");
 _Static_assert(sizeof(protected_ptr *) == sizeof(int *), "pointer to a slot");
 _Static_assert(_Alignof(protected_ptr) == _Alignof(int *), "pointer alignment");
-__UINTPTR_TYPE__ protected_address = (__UINTPTR_TYPE__)&t;
-__UINTPTR_TYPE__ pointer_value(__protected int *p) {
-  return (__UINTPTR_TYPE__)p;
-}
 
 // Members inherit storage from their containing object recursively.
 struct record {
@@ -162,14 +158,20 @@ void casts(int *ordinary, __protected int *p, int **ordinary_slot,
   (void)(__protected void *)p;
   (void)(__protected int *)0;
   (void)(__protected int *)(void *)0;
+  (void)(_Bool)p;
+  (void)(__UINTPTR_TYPE__)ordinary;
   (void)(__protected int *)ordinary; // expected-error {{casting 'int *' to type '__protected int *' changes address space of pointer}}
   (void)(int *)p; // expected-error {{casting '__protected int *' to type 'int *' changes address space of pointer}}
   (void)(__protected int **)ordinary_slot; // expected-error {{changes address space of nested pointer}}
   (void)(int **)&p; // expected-error {{changes address space of nested pointer}}
   (void)(__protected int *__protected *)slot; // expected-error {{changes address space of nested pointer}}
   (void)(int **)slot; // expected-error {{changes address space of pointer}}
-  (void)(__protected int *)address; // expected-error {{cannot cast integer type}}
-  (void)(__protected int *)0x20001000; // expected-error {{cannot cast integer type 'int' to pointer to protected storage '__protected int *'}}
+  (void)(__protected int *)address; // expected-error {{cannot convert integer type}}
+  (void)(__protected int *)0x20001000; // expected-error {{cannot convert integer type 'int' to pointer to protected storage '__protected int *'}}
+  (void)(__UINTPTR_TYPE__)p; // expected-error {{cannot convert pointer to protected storage '__protected int *' to integer type}}
+  (void)(__UINTPTR_TYPE__)slot; // expected-error {{cannot convert pointer to protected storage}}
+  address = p; // expected-error {{cannot convert pointer to protected storage}}
+  p = address; // expected-error {{cannot convert integer type}}
 }
 
 void pointer_operators(int condition, int *ordinary,
@@ -184,6 +186,7 @@ void pointer_operators(int condition, int *ordinary,
   (void)(p == v);
   (void)(p == ordinary); // expected-error {{('__protected int *' and 'int *') which are pointers to non-overlapping address spaces}}
   (void)(ordinary < p); // expected-error {{pointers to non-overlapping address spaces}}
+  (void)(condition ? p : 1); // expected-error {{cannot convert integer type 'int' to pointer to protected storage}}
 }
 
 // Function-pointer storage is qualifiable; function types themselves are not.
@@ -202,7 +205,7 @@ typedef void (*protected_function)(__protected int *);
 typedef void (*unprototyped_function)();
 void function_pointers(void *v) {
   protected_function same = (protected_function)store_protected;
-  ordinary_function unrelated = (ordinary_function)(void *)store_ordinary;
+  ordinary_function through_void = (ordinary_function)(void *)store_ordinary; // expected-error {{cannot convert 'void (*)(int *)' to 'void *' because it changes a pointer between function and object pointer types}}
   protected_function null = (protected_function)0;
   (void)(ordinary_function)store_protected; // expected-error {{conversion from 'void (*)(__protected int *)' to 'ordinary_function' (aka 'void (*)(int *)') changes the signature of a function with pointers to protected storage}}
   (void)(protected_function)store_ordinary; // expected-error {{changes the signature of a function with pointers to protected storage}}
@@ -215,6 +218,39 @@ void function_pointers(void *v) {
   unprototyped_function implicit_unprototyped = store_protected; // expected-error {{changes the signature of a function with pointers to protected storage}}
   void *implicit_void = store_protected; // expected-error {{changes the signature of a function with pointers to protected storage}}
   protected_function implicit_from_void = v; // expected-error {{changes the signature of a function with pointers to protected storage}}
+}
+
+// Function pointers are PAC pointers under -fpalisade-pac.
+void register_ordinary(ordinary_function);
+struct holder { protected_ptr pointer; };
+struct node { struct node *next; };
+void take_holder(struct holder *);
+void take_node(struct node *);
+void function_pointer_domain(int condition, ordinary_function f, void *v,
+                             char *c, __protected void *pv,
+                             __UINTPTR_TYPE__ address) {
+  (void)(_Bool)f;
+  (void)(ordinary_function)0;
+  (void)(void (*)(void *))take_node;
+  (void)(ordinary_function)0x08010000; // expected-error {{cannot convert integer type 'int' to function pointer 'ordinary_function' (aka 'void (*)(int *)')}}
+  (void)(__UINTPTR_TYPE__)f; // expected-error {{cannot convert function pointer 'ordinary_function' (aka 'void (*)(int *)') to integer type}}
+  (void)(void *)f; // expected-error {{changes a pointer between function and object pointer types}}
+  (void)(ordinary_function)v; // expected-error {{changes a pointer between function and object pointer types}}
+  (void)(ordinary_function)c; // expected-error {{changes a pointer between function and object pointer types}}
+  (void)(__protected void *)f; // expected-error {{changes a pointer between function and object pointer types}}
+  (void)(ordinary_function)pv; // expected-error {{changes a pointer between function and object pointer types}}
+  (void)(void **)&f; // expected-error {{changes a nested pointer between function and object pointer types}}
+  void *implicit_void = f; // expected-error {{changes a pointer between function and object pointer types}}
+  f = v; // expected-error {{changes a pointer between function and object pointer types}}
+  f = c; // expected-error {{changes a pointer between function and object pointer types}}
+  address = f; // expected-error {{cannot convert function pointer}}
+  f = address; // expected-error {{cannot convert integer type}}
+  f = condition ? f : address; // expected-error {{cannot convert integer type}}
+  (void)(condition ? f : v); // expected-error {{changes a pointer between function and object pointer types}}
+  f = f + 1; // expected-error {{arithmetic on a pointer to the function type}}
+  f++; // expected-error {{arithmetic on a pointer to the function type}}
+  (void)(void (*)(void *))register_ordinary; // expected-error {{changes the signature of a function with pointers to protected storage or to functions}}
+  (void)(void (*)(void *))take_holder; // expected-error {{changes the signature of a function with pointers to protected storage or to functions}}
 }
 
 // Duplicate and conflicting qualifiers, including qualifiers hidden by aliases.
@@ -255,4 +291,22 @@ struct InvalidFields {
 union InvalidUnion {
   int ordinary;
   __protected int critical; // expected-error {{field may not be qualified with an address space}}
+};
+
+// A union can't hold a PAC pointer.
+union ProtectedPointerUnion {
+  protected_ptr pointer; // expected-error {{union member 'pointer' cannot hold a pointer to protected storage}}
+  unsigned long long bits;
+};
+union FunctionPointerUnion {
+  function_type *function; // expected-error {{union member 'function' cannot hold a function pointer}}
+  unsigned long long bits;
+};
+union RecordUnion {
+  struct record nested; // expected-error {{union member 'nested' cannot hold a pointer to protected storage}}
+  int bits;
+};
+union OrdinaryPointerUnion {
+  int *pointer;
+  __UINTPTR_TYPE__ bits;
 };

@@ -9512,10 +9512,20 @@ def err_typecheck_incompatible_nested_address_space : Error<
   "|%diff{casting $ to type $|casting between types}0,1}2"
   " changes address space of nested pointer">;
 def err_palisade_int_to_protected_pointer : Error<
-  "cannot cast integer type %0 to pointer to protected storage %1">;
+  "cannot convert integer type %0 to "
+  "%select{pointer to protected storage|function pointer}2 %1">;
+def err_palisade_protected_pointer_to_int : Error<
+  "cannot convert %select{pointer to protected storage|function pointer}2 %0 "
+  "to integer type %1">;
+def err_palisade_function_object_pointer : Error<
+  "cannot convert %0 to %1 because it changes a %select{|nested }2pointer "
+  "between function and object pointer types">;
 def err_palisade_protected_function_signature : Error<
   "conversion from %0 to %1 changes the signature of a function with "
-  "pointers to protected storage">;
+  "pointers to protected storage or to functions">;
+def err_palisade_union_pac_pointer : Error<
+  "union member %0 cannot hold "
+  "%select{a pointer to protected storage|a function pointer}1">;
 def err_typecheck_incompatible_ownership : Error<
   "%select{%diff{assigning $ to $|assigning to different types}1,0"
   "|%diff{passing $ to parameter of type $|"

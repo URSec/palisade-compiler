@@ -20059,6 +20059,20 @@ void Sema::ActOnFields(Scope *S, SourceLocation RecLoc, Decl *EnclosingDecl,
       continue;
     }
 
+    // Palisade: a union can't hold a PAC pointer.
+    if (Record && Record->isUnion() && getLangOpts().Palisade &&
+        !getLangOpts().CPlusPlus &&
+        containsPalisadePACPointer(Context, FD->getType(),
+                                   getLangOpts().PalisadePAC)) {
+      Diag(FD->getLocation(), diag::err_palisade_union_pac_pointer)
+          << FD
+          << !containsPalisadePACPointer(Context, FD->getType(),
+                                         /*IncludeFunctionPointers=*/false);
+      FD->setInvalidDecl();
+      EnclosingDecl->setInvalidDecl();
+      continue;
+    }
+
     // C99 6.7.2.1p2:
     //   A structure or union shall not contain a member with
     //   incomplete or function type (hence, a structure shall not
@@ -20227,8 +20241,7 @@ void Sema::ActOnFields(Scope *S, SourceLocation RecLoc, Decl *EnclosingDecl,
       }
       QualType::PrimitiveCopyKind PCK = FT.isNonTrivialToPrimitiveCopy();
       // A Palisade PAC pointer is non-trivial to copy only when -fpalisade-pac
-      // is enabled. Palisade leaves unions out of scope: a union holding one is
-      // still copied byte by byte.
+      // is enabled.
       bool HasPAC = getLangOpts().PalisadePAC;
       bool HoldsProtectedPointer =
           getLangOpts().Palisade &&
@@ -20237,12 +20250,12 @@ void Sema::ActOnFields(Scope *S, SourceLocation RecLoc, Decl *EnclosingDecl,
       bool HoldsPACPointer =
           HasPAC && containsPalisadePACPointer(
                         Context, FT, /*IncludeFunctionPointers=*/true);
-      if (HoldsPACPointer && !Record->isUnion() &&
+      if (HoldsPACPointer &&
           (PCK == QualType::PCK_Trivial ||
            PCK == QualType::PCK_VolatileTrivial) &&
           FT->getBaseElementTypeUnsafe()->isFunctionPointerType())
         PCK = QualType::PCK_PtrAuth;
-      if (HoldsProtectedPointer && (Record->isUnion() || !HasPAC))
+      if (HoldsProtectedPointer && !HasPAC)
         PCK = QualType::PCK_Trivial;
       if (PCK != QualType::PCK_Trivial && PCK != QualType::PCK_VolatileTrivial) {
         Record->setNonTrivialToPrimitiveCopy(true);

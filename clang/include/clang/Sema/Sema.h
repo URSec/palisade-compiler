@@ -8160,6 +8160,24 @@ public:
   /// takes or returns pointers to Palisade protected storage.
   bool changesProtectedFunctionSignature(QualType From, QualType To);
 
+  /// Checks a conversion from From to To against Palisade's rules for C.
+  enum class PalisadeConversion {
+    Allowed,
+    ChangesProtectedSignature,
+    IntegerToProtectedPointer,
+    ProtectedPointerToInteger,
+    ChangesDomain,
+    ChangesNestedDomain,
+    ChangesFunctionPointer,
+    ChangesNestedFunctionPointer,
+  };
+  PalisadeConversion checkPalisadeConversion(QualType From, QualType To);
+
+  /// Reports a rejected conversion.
+  void diagnosePalisadeConversion(SourceLocation Loc, PalisadeConversion Result,
+                                  QualType From, QualType To,
+                                  SourceRange Range);
+
   /// CheckAssignmentConstraints - Perform type checking for assignment,
   /// argument passing, variable initialization, and function return values.
   /// C99 6.5.16.

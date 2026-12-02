@@ -28,6 +28,7 @@ cmake -S "$repo_root/runtimes" -B "$libc_dir/cmake" -G Ninja \
   -DCMAKE_INSTALL_PREFIX="$libc_dir" \
   -DLLVM_ENABLE_RUNTIMES=libc \
   -DLLVM_LIBC_FULL_BUILD=ON \
+  -DLLVM_LIBC_INCLUDE_STARTUP=OFF \
   -DLLVM_INCLUDE_TESTS=OFF \
   -DLIBC_TARGET_TRIPLE=$triple \
   -DLIBC_CONF_PRINTF_DISABLE_FLOAT=OFF \

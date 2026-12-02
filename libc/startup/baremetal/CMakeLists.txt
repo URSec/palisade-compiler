@@ -51,6 +51,11 @@ add_entrypoint_object(
     fini.h
 )
 
+option(LLVM_LIBC_INCLUDE_STARTUP "Build baremetal crt1 startup object" ON)
+if(NOT LLVM_LIBC_INCLUDE_STARTUP)
+  return()
+endif()
+
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${LIBC_TARGET_ARCHITECTURE})
   add_subdirectory(${LIBC_TARGET_ARCHITECTURE})
 else()

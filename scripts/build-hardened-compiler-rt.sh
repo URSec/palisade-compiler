@@ -6,6 +6,8 @@ build_dir=${BUILD_DIR:-"$repo_root/build"}
 rt_dir=${RT_DIR:-"$repo_root/build-hardened-compiler-rt"}
 triple=thumbv8.1m.main-none-eabi
 cpu="-mcpu=cortex-m85+nomve -mfloat-abi=hard"
+# install compiler runtime headers to clang
+include_dir="$("$build_dir/bin/clang" -print-resource-dir)/include"
 
 # compile C files
 compile="<DEFINES> <INCLUDES> <FLAGS> -O2 -fno-pie -o <OBJECT> -c <SOURCE>"
@@ -29,6 +31,7 @@ cmake -S "$repo_root/runtimes" -B "$rt_dir/cmake" -G Ninja \
   -DCMAKE_ASM_FLAGS="$cpu" \
   -DCMAKE_C_COMPILE_OBJECT="<CMAKE_C_COMPILER> $compile" \
   -DCMAKE_INSTALL_PREFIX="$rt_dir" \
+  -DCOMPILER_RT_INSTALL_INCLUDE_DIR="$include_dir" \
   -DLLVM_ENABLE_RUNTIMES=compiler-rt \
   -DLLVM_INCLUDE_TESTS=OFF \
   -DCOMPILER_RT_BAREMETAL_BUILD=ON \

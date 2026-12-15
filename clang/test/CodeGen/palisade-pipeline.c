@@ -1,7 +1,7 @@
 // REQUIRES: arm-registered-target
-// RUN: %clang --target=thumbv8.1m.main-none-eabi -mcpu=cortex-m85 -fpalisade -O2 -S %s -o - | FileCheck %s
+// RUN: %clang --target=thumbv8.1m.main-none-eabi -mcpu=cortex-m85 -fpalisade -fno-pac-palisade -O2 -S %s -o - | FileCheck %s
 // RUN: %clang --target=thumbv8.1m.main-none-eabi -mcpu=cortex-m85 -fpalisade -O0 -S %s -o - | FileCheck %s --check-prefix=O0
-// RUN: %clang --target=thumbv8.1m.main-none-eabi -mcpu=cortex-m85 -fpalisade-pac -O2 -S %s -o - | FileCheck %s --check-prefix=PAC
+// RUN: %clang --target=thumbv8.1m.main-none-eabi -mcpu=cortex-m85 -fpalisade -O2 -S %s -o - | FileCheck %s --check-prefix=PAC
 
 // -O0 runs no Palisade pass.
 // O0-NOT: strt
@@ -31,7 +31,7 @@ void domains(int *p, __protected int *q, int value) {
   *q = value;
 }
 
-// Only -fpalisade-pac signs a protected pointer stored to ordinary memory.
+// Only the PAC build signs a protected pointer stored to ordinary memory.
 // CHECK-LABEL: keep:
 // CHECK:      strt r0, [r1]
 // CHECK-NEXT: bx lr

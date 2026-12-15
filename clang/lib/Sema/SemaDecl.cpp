@@ -20240,8 +20240,8 @@ void Sema::ActOnFields(Scope *S, SourceLocation RecLoc, Decl *EnclosingDecl,
           Record->setHasNonTrivialToPrimitiveDefaultInitializeCUnion(true);
       }
       QualType::PrimitiveCopyKind PCK = FT.isNonTrivialToPrimitiveCopy();
-      // A Palisade PAC pointer is non-trivial to copy only when -fpalisade-pac
-      // is enabled.
+      // A Palisade PAC pointer is non-trivial to copy unless -fno-pac-palisade
+      // is given.
       bool HasPAC = getLangOpts().PalisadePAC;
       bool HoldsProtectedPointer =
           getLangOpts().Palisade &&

@@ -1,7 +1,7 @@
 // REQUIRES: arm-registered-target
-// RUN: %clang_cc1 -triple thumbv8.1m.main-none-eabi -fpalisade-pac -std=c11 -emit-llvm -o - %s | FileCheck %s --check-prefix=IR
-// RUN: %clang --target=thumbv8.1m.main-none-eabi -mcpu=cortex-m85 -fpalisade-pac -O2 -S %s -o - | FileCheck %s --check-prefix=ASM
-// RUN: %clang --target=thumbv8.1m.main-none-eabi -mcpu=cortex-m85 -fpalisade -O2 -S %s -o - | FileCheck %s --check-prefix=NOPAC
+// RUN: %clang_cc1 -triple thumbv8.1m.main-none-eabi -fpalisade -std=c11 -emit-llvm -o - %s | FileCheck %s --check-prefix=IR
+// RUN: %clang --target=thumbv8.1m.main-none-eabi -mcpu=cortex-m85 -fpalisade -O2 -S %s -o - | FileCheck %s --check-prefix=ASM
+// RUN: %clang --target=thumbv8.1m.main-none-eabi -mcpu=cortex-m85 -fpalisade -fno-pac-palisade -O2 -S %s -o - | FileCheck %s --check-prefix=NOPAC
 
 typedef int (*fn_t)(int);
 

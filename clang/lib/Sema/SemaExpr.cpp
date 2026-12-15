@@ -17619,7 +17619,7 @@ static bool maybeDiagnoseAssignmentToFunction(Sema &S, QualType DstType,
 }
 
 namespace {
-/// Under -fpalisade-pac, functions are a domain of their own.
+/// Under -fpalisade, functions are a domain of their own.
 enum class PalisadeDomain { Ordinary, Protected, Function };
 } // namespace
 

@@ -1,7 +1,7 @@
-// RUN: %clang_cc1 -triple thumbv8.1m.main-none-eabi -fpalisade-pac -std=c11 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,O0 --enable-var-scope --implicit-check-not=addrspacecast
-// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -fpalisade-pac -std=c11 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,O0 --enable-var-scope --implicit-check-not=addrspacecast
-// RUN: %clang_cc1 -triple thumbv8.1m.main-none-eabi -fpalisade-pac -std=c11 -O2 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,OPT --enable-var-scope --implicit-check-not=addrspacecast
-// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -fpalisade-pac -std=c11 -O2 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,OPT --enable-var-scope --implicit-check-not=addrspacecast
+// RUN: %clang_cc1 -triple thumbv8.1m.main-none-eabi -fpalisade -std=c11 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,O0 --enable-var-scope --implicit-check-not=addrspacecast
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -fpalisade -std=c11 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,O0 --enable-var-scope --implicit-check-not=addrspacecast
+// RUN: %clang_cc1 -triple thumbv8.1m.main-none-eabi -fpalisade -std=c11 -O2 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,OPT --enable-var-scope --implicit-check-not=addrspacecast
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -fpalisade -std=c11 -O2 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,OPT --enable-var-scope --implicit-check-not=addrspacecast
 
 // Address space 200 identifies protected storage. Pointer values and the
 // objects holding those pointers have independent address spaces. In memory,
@@ -91,7 +91,7 @@ __protected void *protected_malloc(__SIZE_TYPE__ size);
 // CHECK: ret ptr addrspace(200)
 __protected int *allocate(void) { return protected_malloc(sizeof(int)); }
 
-// The callback object is protected; under -fpalisade-pac, function pointers
+// The callback object is protected; under -fpalisade, function pointers
 // use address space 200 and cast back to the program address space on call.
 // CHECK-LABEL: define{{.*}} i32 @call_callback(
 // CHECK: [[FN:%.*]] = load ptr addrspace(200), ptr addrspace(200) @callback

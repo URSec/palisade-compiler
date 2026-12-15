@@ -1,14 +1,20 @@
-/// Palisade feature configuration: the -fpalisade opt-in flag.
+/// Palisade feature configuration: the -fpalisade opt-in flag, which includes
+/// pointer authentication unless -fno-pac-palisade is given.
 
 /// The driver forwards the flag to cc1.
 // RUN: %clang --target=armv8.1m.main-none-eabi -fpalisade -### -c %s 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=FLAG
 // FLAG: "-fpalisade"
+// FLAG-NOT: "-fno-pac-palisade"
 
-/// -fpalisade-pac is forwarded as well, and implies -fpalisade in cc1.
-// RUN: %clang --target=armv8.1m.main-none-eabi -fpalisade-pac -### -c %s 2>&1 \
-// RUN:   | FileCheck %s --check-prefix=PAC
-// PAC: "-fpalisade-pac"
+/// -fno-pac-palisade is forwarded with -fpalisade, and is unused without it.
+// RUN: %clang --target=armv8.1m.main-none-eabi -fpalisade -fno-pac-palisade -### -c %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=NOPAC
+// NOPAC: "-fpalisade" "-fno-pac-palisade"
+// RUN: %clang --target=armv8.1m.main-none-eabi -fno-pac-palisade -### -c %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=UNUSED
+// UNUSED: argument unused during compilation: '-fno-pac-palisade'
+// UNUSED-NOT: "-fpalisade"
 
 /// The feature is off by default
 // RUN: %clang --target=armv8.1m.main-none-eabi -### -c %s 2>&1 \

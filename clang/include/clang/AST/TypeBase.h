@@ -2661,10 +2661,10 @@ public:
   bool isFunctionProtoType() const { return getAs<FunctionProtoType>(); }
   bool isPointerType() const;
   /// Whether this is a pointer to Palisade protected storage. Under
-  /// -fpalisade-pac such pointer is fat and followed by a 32-bit word for its
+  /// -fpalisade such pointer is fat and followed by a 32-bit word for its
   /// PAC: {ptr, pac}.
   bool isPalisadeProtectedPointerType() const;
-  /// Whether this pointer carries a Palisade PAC under -fpalisade-pac:
+  /// Whether this pointer carries a Palisade PAC under -fpalisade:
   /// either a pointer to __protected storage or a function pointer.
   bool isPalisadePACPointerType() const;
   bool isPointerOrReferenceType() const;

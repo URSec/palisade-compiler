@@ -7732,8 +7732,10 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back(LanguageStandard.data());
   }
 
-  Args.AddLastArg(CmdArgs, options::OPT_fpalisade);
-  Args.AddLastArg(CmdArgs, options::OPT_fpalisade_pac);
+  if (Args.hasArg(options::OPT_fpalisade)) {
+    Args.AddLastArg(CmdArgs, options::OPT_fpalisade);
+    Args.AddLastArg(CmdArgs, options::OPT_fno_pac_palisade);
+  }
   Args.addOptInFlag(CmdArgs, options::OPT_fborland_extensions,
                     options::OPT_fno_borland_extensions);
 

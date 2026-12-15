@@ -1,6 +1,6 @@
-// RUN: %clang_cc1 -triple thumbv8.1m.main-none-eabi -fpalisade-pac -std=c11 -fsyntax-only -ferror-limit 0 -verify %s
-// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -fpalisade-pac -std=c11 -fsyntax-only -ferror-limit 0 -verify %s
-// RUN: %clang_cc1 -triple thumbv8.1m.main-none-eabi -fpalisade-pac -std=c23 -fsyntax-only -ferror-limit 0 -verify %s
+// RUN: %clang_cc1 -triple thumbv8.1m.main-none-eabi -fpalisade -std=c11 -fsyntax-only -ferror-limit 0 -verify %s
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -fpalisade -std=c11 -fsyntax-only -ferror-limit 0 -verify %s
+// RUN: %clang_cc1 -triple thumbv8.1m.main-none-eabi -fpalisade -std=c23 -fsyntax-only -ferror-limit 0 -verify %s
 
 // Type identity, propagation and the existing address-space diagnostics.
 // Palisade's rules for casts, function pointers, comparisons and return types.
@@ -220,7 +220,7 @@ void function_pointers(void *v) {
   protected_function implicit_from_void = v; // expected-error {{changes the signature of a function with pointers to protected storage}}
 }
 
-// Function pointers are PAC pointers under -fpalisade-pac.
+// Function pointers are PAC pointers under -fpalisade.
 void register_ordinary(ordinary_function);
 struct holder { protected_ptr pointer; };
 struct node { struct node *next; };
